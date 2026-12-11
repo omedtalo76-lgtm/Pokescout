@@ -65,9 +65,11 @@ DEFAULT_CONFIG = {
     },
     "searches": [
         {"name": "TTB Prismatische Entwicklungen", "query": "Pokemon Top Trainer Box Prismatische Entwicklungen deutsch", "category": "ttb", "market_price_eur": 90.0, "must_include_all": [["prismatische", "prismatic"]], "must_include_any": ["top trainer box", "top-trainer-box", "ttb", "etb"]},
-        {"name": "UPC Ergebene Helden", "query": "Pokemon Ultra Premium Kollektion Ergebene Helden deutsch", "category": "upc", "must_include_all": ["helden"], "must_include_any": ["ultra premium", "ultra-premium", "upc"]},
-        {"name": "TTB 30 Jahre", "query": "Pokemon Top Trainer Box 30 Jahre deutsch", "category": "ttb", "must_include_all": ["30"], "must_include_any": ["top trainer box", "top-trainer-box", "ttb", "etb"]},
-        {"name": "Booster Bundle Prismatische Entwicklungen", "query": "Pokemon Booster Bundle Prismatische Entwicklungen deutsch", "category": "booster_bundle", "must_include_all": [["prismatische", "prismatic"]], "must_include_any": ["booster bundle", "booster-bundle"]},
+        {"name": "UPC Erhabene Helden", "min_listings": 4, "query": "Pokemon Ultra Premium Kollektion Erhabene Helden", "category": "upc", "must_include_all": [["erhabene", "ascended"]], "must_include_any": ["ultra premium", "ultra-premium", "upc"]},
+        {"name": "TTB 30 Jahre", "min_listings": 4, "query": "Pokemon Top Trainer Box 30 Jahre", "category": "ttb", "must_include_all": [["30 jahre", "30-jahre", "30 years", "30th"]], "must_include_any": ["top trainer box", "top-trainer-box", "ttb", "etb"]},
+        {"name": "TTB 30 Years", "min_listings": 4, "query": "Pokemon 30 Years Top Trainer Box deutsch", "category": "ttb", "must_include_all": [["30 jahre", "30-jahre", "30 years", "30th"]], "must_include_any": ["top trainer box", "top-trainer-box", "ttb", "etb"]},
+        {"name": "UPC 30 Jahre", "min_listings": 4, "query": "Pokemon 30 Jahre Ultra Premium Kollektion", "category": "upc", "must_include_all": [["30 jahre", "30-jahre", "30 years", "30th"]], "must_include_any": ["ultra premium", "ultra-premium", "upc"]},
+        {"name": "Booster Bundle Prismatische Entwicklungen", "query": "Pokemon Booster Bundle Prismatische Entwicklungen deutsch", "category": "booster_bundle", "exclude": ["display"], "must_include_all": [["prismatische", "prismatic"]], "must_include_any": ["booster bundle", "booster-bundle"]},
     ],
 }
 
@@ -179,31 +181,37 @@ def listing_text(item, details=None):
     return norm(" ".join(str(p) for p in parts if p))
 
 
-def classify_product(text, rule):
-    """Strictly validate that the listing is the actual product, not an accessory."""
+def classify_product(text, rule, title=None):
+    """Strictly validate that the listing is the actual product, not an accessory.
+
+    Zubehoer-Begriffe werden in Titel + Beschreibung gesucht. Sprache, Set und
+    Produkttyp muessen im TITEL stehen, damit Beschreibungen anderer Produkte
+    (z. B. Hinweise auf andere Boxen) keine falschen Treffer erzeugen.
+    """
     t = norm(text)
+    title_t = norm(title if title is not None else text)
     if any(has_term(t, term) for term in ACCESSORY_TERMS):
         return False, "Zubehör/Leerbox/Ausschlussbegriff erkannt"
-    if any(has_term(t, term) for term in rule.get("exclude", [])):
+    if any(has_term(title_t, term) for term in rule.get("exclude", [])):
         return False, "Ausschlussbegriff der Suchregel erkannt"
-    if rule.get("use_default_exclude", True) and any(has_term(t, term) for term in LANGUAGE_EXCLUDES):
+    if rule.get("use_default_exclude", True) and any(has_term(title_t, term) for term in LANGUAGE_EXCLUDES):
         return False, "Falsche Sprache"
     for term in rule.get("must_include_all", []):
         options = term if isinstance(term, list) else [term]
-        if not any(norm(option) in t for option in options):
+        if not any(norm(option) in title_t for option in options):
             return False, "Set-/Produktmerkmal fehlt"
     any_terms = rule.get("must_include_any", [])
-    if any_terms and not any(has_term(t, term) for term in any_terms):
+    if any_terms and not any(has_term(title_t, term) for term in any_terms):
         return False, "Produkttyp nicht eindeutig erkannt"
 
     category = rule.get("category")
-    if category == "ttb" and not any(has_term(t, x) for x in ["top trainer box", "top-trainer-box", "top trainer-box", "ttb", "etb"]):
+    if category == "ttb" and not any(has_term(title_t, x) for x in ["top trainer box", "top-trainer-box", "top trainer-box", "ttb", "etb"]):
         return False, "Keine eindeutige Top-Trainer-Box"
-    if category == "upc" and not any(has_term(t, x) for x in ["ultra premium", "ultra-premium", "upc"]):
+    if category == "upc" and not any(has_term(title_t, x) for x in ["ultra premium", "ultra-premium", "upc"]):
         return False, "Keine eindeutige Ultra-Premium-Kollektion"
-    if category == "booster_bundle" and not any(has_term(t, x) for x in ["booster bundle", "booster-bundle"]):
+    if category == "booster_bundle" and not any(has_term(title_t, x) for x in ["booster bundle", "booster-bundle"]):
         return False, "Kein eindeutiges Booster-Bundle"
-    if category == "display" and not any(has_term(t, x) for x in ["booster display", "display booster", "booster box"]):
+    if category == "display" and not any(has_term(title_t, x) for x in ["booster display", "display booster", "booster box"]):
         return False, "Kein eindeutiges Booster-Display"
     return True, "Produktmerkmale passen"
 
@@ -211,7 +219,7 @@ def classify_product(text, rule):
 def clean_item(item, details, rule, config):
     title = item.get("title") or ""
     full_text = listing_text(item, details)
-    valid, reason = classify_product(full_text, rule)
+    valid, reason = classify_product(full_text, rule, title=title)
     if not valid:
         return None, reason
 
@@ -293,7 +301,7 @@ def market_price(rule, candidates, config):
     # Prefer the median of validated comparable live listings. A fixed reference is
     # used only as fallback and is explicitly labelled as a manual reference.
     totals = [c["total"] for c in candidates if c.get("shipping_known")]
-    if len(totals) >= int(config["min_listings_for_auto_market"]):
+    if len(totals) >= int(rule.get("min_listings", config["min_listings_for_auto_market"])):
         return statistics.median(totals), f"Median aus {len(totals)} geprüften aktuellen Vergleichsangeboten"
     fixed = rule.get("market_price_eur")
     if fixed:
@@ -410,6 +418,8 @@ def main():
         market, source = market_price(rule, candidates, config)
         if market:
             print(f"  Vergleichspreis: {market:.2f} EUR ({source})")
+        for cheap in sorted(candidates, key=lambda c: c["total"])[:3]:
+            print(f"    guenstig: {cheap['total']:.2f} EUR | {cheap['title'][:70]}")
         if not market:
             print("  Kein belastbarer Vergleichspreis – keine Deal-Meldung für diese Suche.")
             continue
