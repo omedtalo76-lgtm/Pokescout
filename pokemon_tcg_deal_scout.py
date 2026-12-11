@@ -37,6 +37,9 @@ ACCESSORY_TERMS = [
     "ohne inhalt", "ohne karten", "ohne booster", "ohne promos", "ohne promo",
     "ersatzverpackung", "inlay", "einlage", "custom box", "proxy", "fake",
     "replika", "nachbau", "reproduktion", "fan made", "fanmade",
+    "mauspad", "mousepad", "deckbox", "deck box", "schlüsselanhänger", "schluesselanhaenger",
+    "plüsch", "plueschtier", "t-shirt", "tasse", "poster", "puzzle", "lanyard",
+    "zubehör", "zubehoer",
 ]
 DAMAGE_TERMS = [
     "folienriss", "riss", "risse", "beschädigt", "beschaedigt", "delle", "dellen",
@@ -55,6 +58,8 @@ DEFAULT_CONFIG = {
     "suspicious_saving_percent": 40.0,
     "extreme_saving_percent": 60.0,
     "price_drop_realert_percent": 10.0,
+    "min_plausible_percent_of_market": 25.0,
+    "extra_accessory_terms": [],
     "default_exclude": LANGUAGE_EXCLUDES,
     "categories": {
         "ttb": {"label": "Top-Trainer-Box", "min_saving_percent": 25.0, "priority": 1},
@@ -315,6 +320,10 @@ def evaluate(cand, rule, config, market, market_source, dropped):
     category = config["categories"].get(rule.get("category", "other"), config["categories"]["other"])
     saving = market - cand["total"]
     percent = saving / market * 100
+    # Weniger als ein Viertel des Vergleichspreises ist praktisch nie das echte Produkt
+    # (meist Zubehoer, Leerverpackung oder Fake) und wird gar nicht erst gemeldet.
+    if cand["total"] < market * float(config.get("min_plausible_percent_of_market", 25.0)) / 100:
+        return None
     if percent < float(category["min_saving_percent"]):
         return None
     max_total = rule.get("max_total_eur")
@@ -376,6 +385,9 @@ def send_alert(message, image_url=None):
 def main():
     ensure_files()
     config = load_config()
+    for extra in config.get("extra_accessory_terms", []):
+        if extra not in ACCESSORY_TERMS:
+            ACCESSORY_TERMS.append(extra)
     seen = load_seen()
     token = ebay_access_token()
     deals, errors = [], 0
